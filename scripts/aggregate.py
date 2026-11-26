@@ -26,7 +26,10 @@ def main():
     ap.add_argument("--no-figures", action="store_true")
     args = ap.parse_args()
 
-    runs = sorted(d for d in RES.iterdir() if d.is_dir() and (d / "e1_single.csv").exists())
+    # CIFAR-100 的 run 单独看，不和主表混
+    runs = sorted(d for d in RES.iterdir()
+                  if d.is_dir() and (d / "e1_single.csv").exists()
+                  and not d.name.startswith("cifar100"))
     if not runs:
         raise SystemExit("results 下没有可用的 run")
 

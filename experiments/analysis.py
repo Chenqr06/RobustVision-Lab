@@ -4,9 +4,11 @@ from pathlib import Path
 import numpy as np
 import torch
 
-from metrics import accuracy, brier, ece, mce, reliability_bins, risk_coverage
+from metrics import (accuracy, brier, classwise_ece, ece, error_detection_auroc,
+                     mce, nll, reliability_bins, risk_coverage)
 
 from .grid import COMPOSITES, SINGLE, STRENGTHS
+from perturbations.composite import family as fam
 
 
 def summarize(probs, labels):
@@ -20,6 +22,9 @@ def summarize(probs, labels):
         "aurc": rc["aurc"],
         "risk_at_0.8": rc["risk_at_0.8"],
         "risk_at_0.9": rc["risk_at_0.9"],
+        "auroc_err": error_detection_auroc(probs, labels),
+        "cw_ece": classwise_ece(probs, labels, 15),
+        "nll": nll(probs, labels),
     }
 
 
@@ -53,6 +58,7 @@ def e2_table(grid, model_name):
             rows.append({
                 "model": model_name,
                 "composite": name,
+                "family": fam(name),
                 "members": "+".join(members),
                 "strength": s,
                 "composite_acc": comp_acc,
@@ -150,10 +156,12 @@ def e7_temperature(grid, model_name, val_probs, val_labels):
 
 
 CLEAN_FIELDS = ["model", "seed", "accuracy", "ece15", "ece_adaptive", "mce",
-                "brier", "aurc", "risk_at_0.8", "risk_at_0.9"]
+                "brier", "aurc", "risk_at_0.8", "risk_at_0.9",
+                "auroc_err", "cw_ece", "nll"]
 E1_FIELDS = ["model", "perturbation", "strength", "accuracy", "ece15", "ece_adaptive",
-             "mce", "brier", "aurc", "risk_at_0.8", "risk_at_0.9"]
-E2_FIELDS = ["model", "composite", "members", "strength", "composite_acc",
+             "mce", "brier", "aurc", "risk_at_0.8", "risk_at_0.9",
+             "auroc_err", "cw_ece", "nll"]
+E2_FIELDS = ["model", "composite", "family", "members", "strength", "composite_acc",
              "product_of_parts", "interaction"]
 E4_FIELDS = ["model", "condition", "bin", "count", "bin_conf", "bin_acc"]
 E5_FIELDS = ["model", "condition", "coverage", "risk", "aurc"]

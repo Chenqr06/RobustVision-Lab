@@ -12,7 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from common import (CKPT_DIR, DATA_DIR, RUN_DIR, config_hash, git_commit,
                     load_config, save_json, set_seed, stamp)
-from dataio.cifar import get_loaders
+from dataio.cifar import get_loaders, num_classes
 from models.base import build_model, pretrained_report
 
 
@@ -52,12 +52,14 @@ def main():
     device = "cuda" if torch.cuda.is_available() else "cpu"
     set_seed(cfg["seed"])
 
+    n_cls = num_classes(cfg.get("dataset", "cifar10"))
     train_loader, val_loader, _ = get_loaders(
-        root=DATA_DIR, batch_size=cfg["batch_size"], num_workers=cfg["num_workers"]
+        root=DATA_DIR, batch_size=cfg["batch_size"], num_workers=cfg["num_workers"],
+        dataset=cfg.get("dataset", "cifar10"),
     )
 
-    net = build_model(cfg["name"], pretrained=True).to(device)
-    loaded, total = pretrained_report(cfg["name"])
+    net = build_model(cfg["name"], num_classes=n_cls, pretrained=True).to(device)
+    loaded, total = pretrained_report(cfg["name"], n_cls)
     print(f"预训练权重 {loaded}/{total} 层匹配", flush=True)
 
     opt = SGD(net.parameters(), lr=cfg["lr"], momentum=cfg["momentum"],
@@ -65,8 +67,12 @@ def main():
     sched = CosineAnnealingLR(opt, T_max=cfg["epochs"])
     scaler = torch.amp.GradScaler("cuda", enabled=cfg["amp"])
 
-    ckpt_path = CKPT_DIR / f"{cfg['name']}_seed{cfg['seed']}.pt"
-    last_path = CKPT_DIR / f"{cfg['name']}_seed{cfg['seed']}_last.pt"
+    # 文件名必须带数据集，否则 cifar100 会把 cifar10 的 checkpoint 覆盖掉（踩过）
+    stem = f"{cfg['name']}_seed{cfg['seed']}"
+    if cfg.get("dataset", "cifar10") != "cifar10":
+        stem = f"{cfg['dataset']}_{stem}"
+    ckpt_path = CKPT_DIR / f"{stem}.pt"
+    last_path = CKPT_DIR / f"{stem}_last.pt"
     ckpt_path.parent.mkdir(parents=True, exist_ok=True)
 
     best_acc = 0.0
@@ -107,7 +113,7 @@ def main():
             torch.save({
                 "state_dict": net.state_dict(),
                 "model": cfg["name"],
-                "num_classes": 10,
+                "num_classes": n_cls,
                 "epoch": epoch,
                 "val_acc": val_acc,
                 "config": cfg,

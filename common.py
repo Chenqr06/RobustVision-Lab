@@ -29,6 +29,21 @@ def load_config(path) -> dict:
         return yaml.safe_load(f)
 
 
+def data_hash(dataset: str = "cifar10") -> str:
+    """download_data.py 会把 sha256 写在 data/<dataset>.sha256，找不到就现算。"""
+    side = DATA_DIR / f"{dataset}.sha256"
+    if side.exists():
+        return side.read_text(encoding="utf-8").strip()
+    npz = DATA_DIR / f"{dataset}.npz"
+    if not npz.exists():
+        return "missing"
+    h = hashlib.sha256()
+    with open(npz, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 22), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
 def config_hash(cfg: dict) -> str:
     blob = json.dumps(cfg, sort_keys=True, ensure_ascii=False).encode()
     return "sha256:" + hashlib.sha256(blob).hexdigest()[:16]

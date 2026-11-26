@@ -97,3 +97,20 @@ def test_noise_identical_on_gpu():
     a = apply("gaussian_noise", x, 0.6, seed=7)
     b = apply("gaussian_noise", x.cuda(), 0.6, seed=7).cpu()
     assert torch.allclose(a, b, atol=1e-6)
+
+
+def test_family_split():
+    from perturbations.composite import COMPOSITES, family
+
+    assert family("noise_blur") == "lossy"
+    assert family("bright_contrast") == "mixed"
+    # 每个复合至少有一个成员，且都能查到家
+    assert all(family(n) in {"lossy", "mixed"} for n in COMPOSITES)
+
+
+def test_repeated_member_uses_different_draws():
+    # noise_noise 的两次噪声必须是独立的，否则等于只加了一次
+    x = _img(seed=13)
+    a = apply("noise_noise", x, 0.8) if "noise_noise" in REGISTRY else Composite("noise_noise")(x, 0.8)
+    b = apply("gaussian_noise", x, 0.8)
+    assert not torch.allclose(a, b, atol=1e-3)

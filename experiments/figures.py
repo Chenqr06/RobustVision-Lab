@@ -49,22 +49,28 @@ def robustness_curve(grid, model_name, path):
 
 
 def composite_bars(e2_rows, model_name, path):
-    fig, ax = plt.subplots(figsize=(6.6, 3.6))
+    """每个复合一条细线，画"实测 − 各成员相乘"；粗线是同类平均。
+    纵轴大于 0 表示乘性模型低估了复合的影响。"""
+    fig, ax = plt.subplots(figsize=(6.0, 3.9))
     names = list(dict.fromkeys(r["composite"] for r in e2_rows))
-    x = np.arange(len(names))
-    w = 0.25
-    for i, s in enumerate([0.4, 0.6, 0.8, 1.0]):
-        comp = [next(r["composite_acc"] for r in e2_rows if r["composite"] == n and r["strength"] == s) for n in names]
-        pred = [next(r["product_of_parts"] for r in e2_rows if r["composite"] == n and r["strength"] == s) for n in names]
-        ax.bar(x + (i - 1.5) * w, comp, w * 0.9, label=f"measured s={s}", alpha=0.85)
-        ax.plot(x + (i - 1.5) * w, pred, "k_", ms=13, mew=1.8,
-                label="product of parts" if i == 0 else None)
-    ax.set_xticks(x)
-    ax.set_xticklabels([n.replace("_", "\n") for n in names], fontsize=8)
-    ax.set_ylabel("accuracy")
-    ax.set_ylim(0, 1)
-    ax.set_title(f"{model_name}: composite vs independent product")
-    ax.legend(fontsize=7, frameon=False)
+    colors = {"lossy": "#c53030", "mixed": "#2b6cb0"}
+    for n in names:
+        rows = sorted((r for r in e2_rows if r["composite"] == n), key=lambda r: r["strength"])
+        ax.plot([r["strength"] for r in rows], [r["interaction"] for r in rows],
+                color=colors[rows[0]["family"]], alpha=0.4, lw=1.0, marker="o", ms=2.5)
+    for fam, c in colors.items():
+        rows = [r for r in e2_rows if r["family"] == fam]
+        if not rows:
+            continue
+        xs = sorted({r["strength"] for r in rows})
+        ys = [float(np.mean([r["interaction"] for r in rows if r["strength"] == s])) for s in xs]
+        ax.plot(xs, ys, color=c, lw=2.6, marker="s", ms=5,
+                label=f"{fam} members (mean of {len({r['composite'] for r in rows})})")
+    ax.axhline(0, color="grey", lw=1, ls="--")
+    ax.set_xlabel("severity")
+    ax.set_ylabel("measured − product of members")
+    ax.set_title(f"{model_name}: are composites multiplicative?")
+    ax.legend(fontsize=7.5, frameon=False, loc="upper left")
     _save(fig, path)
 
 
@@ -177,4 +183,56 @@ def risk_coverage_plot(grid, model_name, path, top_k=3):
     ax.set_xlim(0, 1)
     ax.set_title(f"{model_name}: risk-coverage")
     ax.legend(fontsize=7, frameon=False)
+    _save(fig, path)
+
+
+def per_class_heatmap(grid, model_name, strength, path, class_names=None):
+    """每类在每个扰动下的准确率，看不清哪一类先崩。"""
+    from dataio.cifar import CLASSES
+
+    names = [c for c in SINGLE]
+    mat = np.zeros((len(names), len(CLASSES)))
+    for i, p in enumerate(names):
+        probs, labels = grid[(p, strength)]
+        pred = probs.argmax(1)
+        for c in range(len(CLASSES)):
+            m = labels == c
+            mat[i, c] = (pred[m] == labels[m]).float().mean().item()
+
+    fig, ax = plt.subplots(figsize=(6.4, 3.4))
+    im = ax.imshow(mat, cmap="RdYlGn", vmin=0, vmax=1, aspect="auto")
+    ax.set_yticks(range(len(names)), [n.replace("_", " ") for n in names], fontsize=7.5)
+    ax.set_xticks(range(len(CLASSES)), CLASSES, rotation=45, ha="right", fontsize=7.5)
+    for i in range(mat.shape[0]):
+        for j in range(mat.shape[1]):
+            ax.text(j, i, f"{mat[i, j]:.1f}".lstrip("0"), ha="center", va="center",
+                    fontsize=5.6, color="#222")
+    ax.set_title(f"{model_name}: per-class accuracy at severity {strength}")
+    fig.colorbar(im, ax=ax, fraction=0.026, pad=0.02)
+    _save(fig, path)
+
+
+def confusion_shift(grid, model_name, path, strength=1.0):
+    """干净 vs 最差条件的混淆矩阵差（按行归一化）。"""
+    from metrics import confusion_matrix
+
+    k = 10
+    clean_probs, clean_labels = grid[("clean", 0.0)]
+    clean_cm = confusion_matrix(clean_probs, clean_labels, k)
+    clean_cm = clean_cm / clean_cm.sum(1, keepdims=True)
+
+    singles = {kk: v for kk, v in grid.items() if kk[0] in SINGLE and kk[1] == strength}
+    worst = min(singles, key=lambda kk: (singles[kk][0].argmax(1) == singles[kk][1]).float().mean().item())
+    probs, labels = singles[worst]
+    bad_cm = confusion_matrix(probs, labels, k)
+    bad_cm = bad_cm / bad_cm.sum(1, keepdims=True)
+
+    diff = bad_cm - clean_cm
+    fig, ax = plt.subplots(figsize=(4.6, 4.0))
+    lim = float(np.abs(diff).max())
+    im = ax.imshow(diff, cmap="RdBu_r", vmin=-lim, vmax=lim)
+    ax.set_xlabel("predicted")
+    ax.set_ylabel("true")
+    ax.set_title(f"{model_name}: confusion change at {worst[0].replace('_', ' ')} s={strength}", fontsize=8)
+    fig.colorbar(im, ax=ax, fraction=0.046, pad=0.03)
     _save(fig, path)

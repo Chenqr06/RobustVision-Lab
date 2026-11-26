@@ -20,10 +20,10 @@ def grid_items():
     return items
 
 
-def _perturb(pert, x, strength):
+def _perturb(pert, x, strength, seed=FIXED_SEED):
     if pert in COMPOSITES:
-        return Composite(pert)(x, strength, seed=FIXED_SEED)
-    return apply(pert, x, strength, seed=FIXED_SEED)
+        return Composite(pert)(x, strength, seed=seed)
+    return apply(pert, x, strength, seed=seed)
 
 
 @torch.no_grad()
@@ -34,7 +34,7 @@ def run_one(model, loader, pert, strength, seed=FIXED_SEED):
     for x, y in loader:
         x = x.to(dev, non_blocking=True)
         if pert is not None:
-            x = normalize(_perturb(pert, denormalize(x), strength))
+            x = normalize(_perturb(pert, denormalize(x), strength, seed))
         ps.append(model.predict_proba(x).float().cpu())
         ys.append(y)
     return torch.cat(ps), torch.cat(ys)

@@ -56,3 +56,37 @@ def brier(probs: torch.Tensor, y: torch.Tensor) -> float:
     # 多分类求和版，范围 [0,2]，别跟二分类的 [0,1] 混
     onehot = torch.nn.functional.one_hot(y, probs.shape[1]).float()
     return ((probs - onehot) ** 2).sum(1).mean().item()
+
+
+def classwise_ece(probs: torch.Tensor, y: torch.Tensor, n_bins: int = 15) -> float:
+    """逐类算二分类 ECE 再平均。ECE 按 top-1 聚合会把某一类的系统性偏差平均掉。"""
+    k = probs.shape[1]
+    onehot = torch.nn.functional.one_hot(y, k).float()
+    total = 0.0
+    for c in range(k):
+        p = probs[:, c]
+        idx = torch.clamp((p * n_bins).long(), max=n_bins - 1)
+        gap = 0.0
+        for b in range(n_bins):
+            m = idx == b
+            n_m = int(m.sum())
+            if n_m:
+                gap += n_m / p.numel() * abs(float(onehot[m, c].mean()) - float(p[m].mean()))
+        total += gap
+    return total / k
+
+
+def error_detection_auroc(probs: torch.Tensor, y: torch.Tensor) -> float:
+    """用置信度区分"对/错"的 AUC。0.5 等于瞎猜，1.0 表示置信度完全知道自己对不对。"""
+    conf, pred = probs.max(1)
+    correct = (pred == y)
+    order = torch.argsort(conf)
+    ranks = torch.empty_like(order, dtype=torch.float32)
+    ranks[order] = torch.arange(1, conf.numel() + 1, device=conf.device, dtype=torch.float32)
+    n_pos = float(correct.sum())
+    n_neg = float(correct.numel() - n_pos)
+    if n_pos == 0 or n_neg == 0:
+        return float("nan")
+    # 对的样本置信度应该更高，所以拿"对的"当正类算 Mann-Whitney U
+    u = float(ranks[correct].sum()) - n_pos * (n_pos + 1) / 2
+    return u / (n_pos * n_neg)

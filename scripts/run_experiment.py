@@ -7,8 +7,8 @@ import torch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from common import (DATA_DIR, OUT_DIR, RUN_DIR, config_hash, git_commit,
-                    save_json, stamp)
+from common import (DATA_DIR, OUT_DIR, RUN_DIR, config_hash, data_hash,
+                    git_commit, save_json, stamp)
 from dataio.cifar import get_loaders
 from experiments import analysis, figures
 from experiments.grid import grid_items, run_grid, run_one, tag
@@ -25,19 +25,26 @@ def main():
     ap.add_argument("--ckpt", default=None)
     ap.add_argument("--force", action="store_true", help="重算已缓存的概率")
     ap.add_argument("--skip-figures", action="store_true")
+    ap.add_argument("--dataset", default="cifar10", help="决定 checkpoint 和结果目录的前缀")
+    ap.add_argument("--workers", type=int, default=2, help="0 可以绕开 Windows 上的 dataloader 卡死")
     args = ap.parse_args()
 
     run_name = f"{args.model}_seed{args.seed}"
+    if args.dataset != "cifar10":
+        run_name = f"{args.dataset}_{run_name}"
     res_dir = RES_DIR / run_name
-    fig_prefix = f"{args.model}_s{args.seed}"
+    fig_prefix = run_name.replace("_seed", "_s")
 
     ckpt = Path(args.ckpt or OUT_DIR / "checkpoints" / f"{run_name}.pt")
     if not ckpt.exists():
         raise SystemExit(f"找不到 {ckpt}")
 
     started = time.time()
-    _, val_loader, test_loader = get_loaders(root=DATA_DIR, num_workers=2)
+    meta = torch.load(ckpt, map_location="cpu", weights_only=False)
+    dataset = meta.get("config", {}).get("dataset", args.dataset)
+    _, val_loader, test_loader = get_loaders(root=DATA_DIR, num_workers=args.workers, dataset=dataset)
     model = load_checkpoint(ckpt, args.model)
+    digest = data_hash(dataset)
 
     cache = OUT_DIR / "probs" / run_name
     grid = run_grid(model, test_loader, cache, force=args.force)
@@ -74,9 +81,10 @@ def main():
             "model": args.model,
             "seed": args.seed,
             "checkpoint": str(ckpt.relative_to(ckpt.parents[2])),
-            "dataset": "cifar10",
+            "dataset": dataset,
+            "data_sha256": digest,
             "split": "test",
-            "n_samples": 10000,
+            "n_samples": len(test_loader.dataset),
             "perturbation": {"name": row["perturbation"], "strength": row["strength"]},
             "metrics": {k: row[k] for k in ("accuracy", "ece15", "ece_adaptive", "mce",
                                             "brier", "aurc", "risk_at_0.8", "risk_at_0.9")},

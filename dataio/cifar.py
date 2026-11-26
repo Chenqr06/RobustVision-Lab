@@ -11,10 +11,23 @@ STD = (0.2023, 0.1994, 0.2010)
 
 TRAIN_SIZE = 45000
 SPLIT_SEED = 42
-NPZ_NAME = "cifar10.npz"
+
+DATASETS = {
+    "cifar10": {"npz": "cifar10.npz", "num_classes": 10, "test_size": 10000},
+    "cifar100": {"npz": "cifar100.npz", "num_classes": 100, "test_size": 10000},
+}
 
 CLASSES = ["airplane", "automobile", "bird", "cat", "deer",
            "dog", "frog", "horse", "ship", "truck"]
+
+
+def num_classes(dataset: str = "cifar10") -> int:
+    return DATASETS[dataset]["num_classes"]
+
+
+def class_names(dataset: str = "cifar10") -> list[str]:
+    # CIFAR-100 的类别名不在 parquet 里，用序号代替，不影响逐类分析
+    return CLASSES if dataset == "cifar10" else [f"class{i:02d}" for i in range(100)]
 
 
 def train_transform():
@@ -63,16 +76,16 @@ class CifarArray(Dataset):
         return img, int(self.labels[i])
 
 
-def load_npz(root="data"):
-    path = Path(root) / NPZ_NAME
+def load_npz(root="data", dataset="cifar10"):
+    path = Path(root) / DATASETS[dataset]["npz"]
     if not path.exists():
         raise FileNotFoundError(f"找不到 {path}，先跑：python scripts/download_data.py")
     d = np.load(path)
     return d["train_images"], d["train_labels"], d["test_images"], d["test_labels"]
 
 
-def get_datasets(root="data"):
-    tr_x, tr_y, te_x, te_y = load_npz(root)
+def get_datasets(root="data", dataset="cifar10"):
+    tr_x, tr_y, te_x, te_y = load_npz(root, dataset)
 
     train_ds = CifarArray(tr_x, tr_y, train_transform())
     val_ds = CifarArray(tr_x, tr_y, eval_transform())
@@ -87,8 +100,8 @@ def get_datasets(root="data"):
     )
 
 
-def get_loaders(root="data", batch_size=128, num_workers=4):
-    train, val, test = get_datasets(root)
+def get_loaders(root="data", batch_size=128, num_workers=4, dataset="cifar10"):
+    train, val, test = get_datasets(root, dataset)
     kw = dict(num_workers=num_workers, pin_memory=True, persistent_workers=num_workers > 0)
     return (
         DataLoader(train, batch_size=batch_size, shuffle=True, drop_last=True, **kw),
