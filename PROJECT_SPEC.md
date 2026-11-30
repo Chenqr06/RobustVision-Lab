@@ -17,7 +17,7 @@ classifiers under perturbation:
 | ID | Question | Operationalised as |
 |----|----------|--------------------|
 | RQ1 | How does accuracy move under different distribution shifts? | 7 single perturbations × 5 strengths × 2 models, reported as accuracy drop vs clean |
-| RQ2 | Is a composition of perturbations different from the sum of its parts? | 4 composites vs the product of their single-perturbation accuracies |
+| RQ2 | Is a composition of perturbations different from the sum of its parts? | 8 composites vs the product of their single-perturbation accuracies |
 | RQ3 | Does confidence track correctness? | ECE, MCE, Brier, reliability diagrams |
 | RQ4 | Can rejecting low-confidence predictions cut error? | Risk–coverage curve, AURC, risk at 80/90% coverage |
 
@@ -91,9 +91,12 @@ amp: true               # fp16 autocast
 ```
 
 40 epochs was not enough. With the cosine schedule stretched over 100 epochs,
-ResNet18 reaches **0.9386 validation / 0.9363 test** (seed 42); at 40 epochs the
+ResNet18 reaches **0.9466 validation / 0.9409 test** (seed 42); at 40 epochs the
 same recipe stopped at 0.9164, because the learning rate was still near its peak
-when training ended.
+when training ended. Re-running the identical seed-42 config later produced
+0.9466 validation against the 0.9386 first recorded for it, which is why the
+three-seed spread is reported as 0.0023 and not 0.0008: a single run of a seed
+understates how much it moves.
 
 ResNet50 needs the whole schedule too. An earlier run segfaulted at epoch 74 of
 100 (an intermittent Windows fault; the same code ran three ResNet18 runs
@@ -174,12 +177,21 @@ one bites, which the raw curves cannot show.
 
 Composites (RQ2), applied in this fixed order:
 
-| Key | Pipeline |
-|-----|----------|
-| `noise_blur` | `gaussian_noise` → `gaussian_blur` |
-| `blur_bright` | `gaussian_blur` → `brightness` |
-| `noise_occ` | `gaussian_noise` → `occlusion` |
-| `triple` | `brightness` → `contrast` → `gaussian_blur` |
+| Key | Pipeline | Family |
+|-----|----------|--------|
+| `noise_blur` | `gaussian_noise` → `gaussian_blur` | lossy |
+| `noise_noise` | two independent `gaussian_noise` draws | lossy |
+| `noise_occ` | `gaussian_noise` → `occlusion` | lossy |
+| `noise_jpeg` | `gaussian_noise` → `jpeg` | lossy |
+| `blur_motion` | `gaussian_blur` → `motion_blur` | lossy |
+| `blur_bright` | `gaussian_blur` → `brightness` | mixed |
+| `bright_contrast` | `brightness` → `contrast` | mixed |
+| `triple` | `brightness` → `contrast` → `gaussian_blur` | mixed |
+
+`noise_noise` draws its two noise fields from different seeds on purpose: same
+seed would make the second addition a near-identity, and the pair would collapse
+into one perturbation. `family` is a reporting label only — it is what the
+hypothesis predicted, and `bright_contrast` is the cell that broke it.
 
 In a composite, all members share the same `s`. Random-order pipelines are a
 backlog item, not part of the main results.
@@ -260,12 +272,18 @@ launched by a script in `scripts/`, never by hand-editing state in a notebook.
 | ID | Content | Inputs | Est. time |
 |----|---------|--------|-----------|
 | E1 | Single perturbation sweep | 2 models × 7 perturbations × 5 strengths | ~3 min |
-| E2 | Composite vs single | 2 models × 4 composites × 5 strengths | ~2 min |
+| E2 | Composite vs single | 2 models × 8 composites × 5 strengths | ~4 min |
 | E3 | Model comparison | aggregates E1/E2 | 0 |
 | E4 | Calibration | ECE/MCE/Brier/reliability on clean + worst perturbed | ~1 min |
 | E5 | Risk–coverage | AURC + curve per model × condition | ~1 min |
 | E6 | Selective prediction under shift | risk@coverage per perturbation type | ~1 min |
 | E7 | Post-hoc temperature scaling | fit T on validation, apply to every test condition | <1 min |
+| E8 | Per-class and confusion shift | accuracy per class under each perturbation | <1 min |
+| E9 | Ensemble | probability average of the three seeds | ~1 min |
+| E10 | Perturbation-seed variance | 3 stochastic perturbations × 5 seeds | ~6 min |
+| E11 | Per-condition temperature | fit T on a corrupted validation split, report AUROC next to ECE | ~2 min |
+| E12 | BN-adapt | recompute BN statistics per test batch, no labels | ~7 min |
+| E13 | Adversarial contrast | FGSM and PGD-10 at ε ∈ {1,2,4}/255 | ~2 min |
 
 Time estimates assume a trained checkpoint already exists; they cover inference
 only. Training happens once per model (Stage 2). Measured on the 4060 at batch
@@ -274,8 +292,8 @@ epochs ≈ 1 h 55 min)**. The first estimate assumed 32×32 would be slower than
 is; it also assumed ResNet50 would cost roughly the same as ResNet18, which it
 does not — 4.7× the epochs, 4.7× the time.
 
-The whole grid (56 conditions, 10,000 images each) ran in about 4 minutes for
-ResNet18 and 7.5 minutes for ResNet50.
+The whole grid (76 conditions, 10,000 images each) ran in about 8 minutes for
+ResNet18 and 13 minutes for ResNet50.
 `jpeg` dominates that: it round-trips every image through PIL one at a time,
 so it costs seconds where the tensor-space perturbations cost milliseconds.
 
@@ -284,6 +302,23 @@ RQ2 needs a reference point, so the report also computes, for each composite,
 accuracy. The gap is the interaction effect. No claim of "composition is worse
 than the sum" is made unless that gap is consistent across all five strengths
 and both models.
+
+E11 exists because of a failure worth recording. A single global temperature
+leaves most of the shifted miscalibration in place (0.553 -> 0.446), so the
+obvious next step is one temperature per condition, fitted on a validation split
+corrupted the same way. That takes the average ECE to 0.014 — and changes
+nothing else, because temperature is monotone: the error-detection AUROC is
+0.559 before and 0.563 after. Six of the eleven conditions want T > 20, which
+flattens the output toward uniform, so confidence and accuracy both land near
+1/C and ECE goes to zero without a single prediction flipping. Every calibration
+table therefore reports AUROC beside ECE, and E11 is labelled a diagnostic, not
+a method.
+
+E12 is the counterweight. Recomputing BatchNorm statistics on the corrupted
+input, per batch and without labels, moves accuracy from 0.221 to 0.476 and ECE
+from 0.556 to 0.342. Accumulating over the whole test set instead changes
+nothing (0.4776 vs 0.4759), so the effect is available to streaming deployment
+and is not an artefact of seeing the evaluation set twice.
 
 ---
 
