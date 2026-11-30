@@ -71,11 +71,20 @@ def fig_path(run: str, kind: str) -> Path:
     return FIG / f"{run.replace('_seed', '_s')}_{kind}.png"
 
 
+def dataset_of(run: str) -> str:
+    return "cifar100" if run.startswith("cifar100_") else "cifar10"
+
+
+def dataset_name(run: str) -> str:
+    return "CIFAR-100" if dataset_of(run) == "cifar100" else "CIFAR-10"
+
+
 def run_label(run: str) -> str:
     if "_seed" not in run:
         return run
     m, s = run.rsplit("_seed", 1)
-    return f"{m} · seed {s}"
+    m = m.replace("cifar100_", "")
+    return f"{dataset_name(run)} · {m} · seed {s}"
 
 
 models = available_models()
@@ -89,7 +98,7 @@ page = st.sidebar.radio("页面", [
     "Calibration", "Selective Prediction", "Experiment History",
 ])
 model = st.sidebar.selectbox("run", models, format_func=run_label)
-st.sidebar.caption("数据：CIFAR-10 test 10000 张")
+st.sidebar.caption(f"数据：{dataset_name(model)} test 10000 张 · 当前 run {run_label(model)}")
 
 e1 = read_csv(RES / model / "e1_single.csv")
 
@@ -98,10 +107,21 @@ if page == "Overview":
     clean_df = read_csv(RES / model / "e0_clean.csv")
     c1, c2, c3, c4 = st.columns(4)
     if len(clean_df):
-        c1.metric("Accuracy (clean)", f"{float(clean_df.accuracy[0]):.3f}")
-        c2.metric("ECE (15 bins)", f"{float(clean_df.ece15[0]):.3f}")
-        c3.metric("Brier", f"{float(clean_df.brier[0]):.3f}")
-        c4.metric("AURC", f"{float(clean_df.aurc[0]):.3f}")
+        r = clean_df.iloc[0]
+        c1, c2, c3, c4 = st.columns(4)
+        c1.metric("Accuracy (clean)", f"{float(r.accuracy):.3f}")
+        c2.metric("ECE (15 bins)", f"{float(r.ece15):.3f}")
+        c3.metric("Brier", f"{float(r.brier):.3f}")
+        c4.metric("AURC", f"{float(r.aurc):.3f}")
+        d1, d2, d3, d4 = st.columns(4)
+        d1.metric("MCE", f"{float(r.mce):.3f}")
+        d2.metric("classwise ECE", f"{float(r.cw_ece):.4f}")
+        d3.metric("错误检测 AUROC", f"{float(r.auroc_err):.3f}")
+        d4.metric("NLL", f"{float(r.nll):.3f}")
+        st.caption(
+            "ECE 低不一定说明置信度有用：温度缩放能把 ECE 压到 0.01，"
+            "但 AUROC 一动不动。两个一起看。"
+        )
 
     st.subheader("Single perturbations")
     show_png(fig_path(model, "robustness"))
@@ -145,10 +165,14 @@ elif page == "Image Perturbation":
 
 elif page == "Model Comparison":
     st.title("Model Comparison")
-    if len(models) < 2:
-        st.info("目前只有一个 run，训完 resnet50 或 seed 43/44 之后这里会自动出对比。")
-    default = [m for m in models if m.endswith("seed42")][:2] or models[:2]
-    chosen = st.multiselect("对比哪些 run", models, default=default, format_func=run_label)
+    # 两个数据集的准确率不在一个量级，混着比没有意义
+    ds = st.radio("数据集", ["cifar10", "cifar100"], horizontal=True,
+                  format_func=lambda d: "CIFAR-10" if d == "cifar10" else "CIFAR-100")
+    pool = [m for m in models if dataset_of(m) == ds]
+    if len(pool) < 2:
+        st.info(f"{ds} 下只有一个 run，补训之后这里会自动出对比。")
+    default = [m for m in pool if m.endswith("seed42")][:2] or pool[:2]
+    chosen = st.multiselect("对比哪些 run", pool, default=default, format_func=run_label)
     rows = []
     for m in chosen:
         df = read_csv(RES / m / "e1_single.csv")
