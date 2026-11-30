@@ -47,3 +47,13 @@ def test_temperature_reduces_ece_on_overconfident_model():
     probs, y = _overconfident(scale=6.0)
     t = fit_temperature(probs, y)
     assert ece(apply_temperature(probs, t), y, 15) < ece(probs, y, 15)
+
+
+def test_fit_temperature_beats_the_old_clipped_bound():
+    # 原来的搜索上界是 3.0，偏移条件下撞界；这里要求拟合结果严格优于 T=3
+    probs, y = _overconfident(3000, scale=6.0, seed=5)
+    probs = torch.softmax(torch.log(probs.clamp_min(1e-8)) / 2.5, 1)   # 再推尖一点
+    y2 = y
+    t = fit_temperature(probs, y2)
+    assert t > 3.0, f"温度 {t:.2f} 没过 3，用例没造出需要高温的情形"
+    assert nll(apply_temperature(probs, t), y2) < nll(apply_temperature(probs, 3.0), y2)

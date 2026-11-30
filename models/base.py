@@ -2,6 +2,10 @@ import torch
 import torchvision
 from torch import nn
 
+
+def default_device() -> str:
+    return "cuda" if torch.cuda.is_available() else "cpu"
+
 ARCHS = {
     "resnet18": torchvision.models.resnet18,
     "resnet50": torchvision.models.resnet50,
@@ -36,10 +40,10 @@ def pretrained_report(name: str, num_classes: int = 10) -> tuple[int, int]:
 class WrappedModel:
     """统一接口，测指标的时候只认 predict_proba。"""
 
-    def __init__(self, net: nn.Module, name: str, device: str = "cuda"):
-        self.net = net.to(device).eval()
+    def __init__(self, net: nn.Module, name: str, device: str | None = None):
+        self.device = device or default_device()
+        self.net = net.to(self.device).eval()
         self.name = name
-        self.device = device
         self.num_classes = net.fc.out_features
 
     @torch.no_grad()
@@ -51,8 +55,9 @@ class WrappedModel:
         return self.predict_proba(x).argmax(dim=1)
 
 
-def load_checkpoint(path, name: str, device: str = "cuda") -> WrappedModel:
-    ckpt = torch.load(path, map_location=device, weights_only=False)
+def load_checkpoint(path, name: str, device: str | None = None) -> WrappedModel:
+    device = device or default_device()
+    ckpt = torch.load(path, map_location="cpu", weights_only=False)
     net = build_model(name, num_classes=ckpt.get("num_classes", 10), pretrained=False)
     net.load_state_dict(ckpt["state_dict"])
     return WrappedModel(net, name, device)

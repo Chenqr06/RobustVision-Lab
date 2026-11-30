@@ -14,7 +14,7 @@ from common import CKPT_DIR, DATA_DIR, OUT_DIR
 from dataio.cifar import get_loaders
 from experiments import analysis
 from experiments.grid import run_one
-from metrics import apply_temperature, ece, fit_temperature
+from metrics import apply_temperature, ece, error_detection_auroc, fit_temperature
 from models import load_checkpoint
 from perturbations.composite import COMPOSITES
 
@@ -58,19 +58,28 @@ def main():
             "t_cond": t_cond,
             "ece_cond": ece(apply_temperature(probs, t_cond), labels, 15),
             "ece_raw": raw,
+            "auroc_raw": error_detection_auroc(probs, labels),
+            "auroc_cond": error_detection_auroc(apply_temperature(probs, t_cond), labels),
         })
         print(f"{rows[-1]['condition']:22s} raw {raw:.3f} | 全局 T={t_global:.2f} -> "
               f"{rows[-1]['ece_global']:.3f} | 该条件 T={t_cond:.2f} -> {rows[-1]['ece_cond']:.3f}")
 
     analysis.write_csv(RES_DIR / run / "e7b_temperature_cond.csv", rows,
                        ["model", "condition", "t_global", "ece_global", "t_cond",
-                        "ece_cond", "ece_raw"])
+                        "ece_cond", "ece_raw", "auroc_raw", "auroc_cond"])
 
     shifted = [r for r in rows if r["condition"] != "clean"]
     print(f"\n偏移条件下平均 ECE：原始 "
           f"{np.mean([r['ece_raw'] for r in shifted]):.3f} → 全局 T "
           f"{np.mean([r['ece_global'] for r in shifted]):.3f} → 逐条件 T "
           f"{np.mean([r['ece_cond'] for r in shifted]):.3f}")
+
+    # 温度是保序变换，AUROC 一动不动的；ECE 掉得多说明只是把概率压平了
+    print(f"错误检测 AUROC：原始 {np.mean([r['auroc_raw'] for r in shifted]):.3f}"
+          f" -> 逐条件 T {np.mean([r['auroc_cond'] for r in shifted]):.3f}")
+    big = [r for r in shifted if r["t_cond"] > 20]
+    if big:
+        print(f"警告：{len(big)} 个条件的 T 超过 20，接近退化解，ECE 低不代表有信息")
 
 
 if __name__ == "__main__":

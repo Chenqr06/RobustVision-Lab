@@ -205,8 +205,8 @@ def per_class_heatmap(grid, model_name, strength, path, class_names=None):
     ax.set_xticks(range(len(CLASSES)), CLASSES, rotation=45, ha="right", fontsize=7.5)
     for i in range(mat.shape[0]):
         for j in range(mat.shape[1]):
-            ax.text(j, i, f"{mat[i, j]:.1f}".lstrip("0"), ha="center", va="center",
-                    fontsize=5.6, color="#222")
+            ax.text(j, i, f"{mat[i, j]:.2f}"[1:], ha="center", va="center",
+                    fontsize=5.4, color="#222")
     ax.set_title(f"{model_name}: per-class accuracy at severity {strength}")
     fig.colorbar(im, ax=ax, fraction=0.026, pad=0.02)
     _save(fig, path)
