@@ -303,6 +303,44 @@ accuracy. The gap is the interaction effect. No claim of "composition is worse
 than the sum" is made unless that gap is consistent across all five strengths
 and both models.
 
+**The interaction effect is reported per strength, never as a five-level mean.**
+Averaging it is a mistake this project made and then had to undo. The gap for
+`bright_contrast` on CIFAR-10 runs +0.059, +0.055, +0.014, −0.448, +0.019 across
+s = 0.2…1.0 — one strong negative level among four mildly positive ones. Its mean
+is −0.060 on CIFAR-10 and +0.041 on CIFAR-100, which reads as a sign reversal
+between datasets. It is not: the shape is the same in both, and only the depth of
+the s = 0.8 trough differs (−0.448 against −0.185). The mean was manufacturing a
+finding out of one level. `scripts/interaction_by_strength.py` produces the table
+the report should quote.
+
+E11 exists because of a failure worth recording. A single global temperature
+leaves most of the shifted miscalibration in place (0.553 -> 0.446), so the
+obvious next step is one temperature per condition, fitted on a validation split
+corrupted the same way. That takes the average ECE to 0.014 — and changes
+nothing else, because temperature is monotone: the error-detection AUROC is
+0.559 before and 0.563 after. Six of the eleven conditions want T > 20, which
+flattens the output toward uniform, so confidence and accuracy both land near
+1/C and ECE goes to zero without a single prediction flipping. Every calibration
+table therefore reports AUROC beside ECE, and E11 is labelled a diagnostic, not
+a method.
+
+E14 (cross-dataset) runs ResNet18 on CIFAR-100 with the same recipe and grid,
+three seeds. It exists to test whether the CIFAR-10 findings are properties of
+perturbations or properties of this dataset.
+
+What it found changed the reporting rule rather than confirming a hypothesis.
+The first version of the analysis averaged the composite interaction over
+severity, which produced a "sign reversal" between datasets: `bright_contrast`
+mean −0.060 on CIFAR-10, +0.041 on CIFAR-100. Three seeds on each side show the
+mean difference is real and seed-stable (per-seed CIFAR-100 means +0.050, +0.055,
++0.056) and also that it means nothing about structure: the severity profile is
+identical on both datasets — positive, a trough at s = 0.8, back to zero — and
+only the trough depth differs (−0.448 against −0.178). See the rule below.
+
+What does survive cross-dataset: retention ordering (noise worst, brightness
+least, in both), the direction of noise-bearing composites at every severity, and
+a much steeper retention drop on 100 classes (2.3% against 13.5% under noise).
+
 E11 exists because of a failure worth recording. A single global temperature
 leaves most of the shifted miscalibration in place (0.553 -> 0.446), so the
 obvious next step is one temperature per condition, fitted on a validation split

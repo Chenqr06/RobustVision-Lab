@@ -6,10 +6,10 @@
 ![python](https://img.shields.io/badge/Python-3.13-3776ab?logo=python&logoColor=white)
 ![license](https://img.shields.io/badge/license-MIT-blue)
 
-An evaluation harness for image classifiers on CIFAR-10. Seven perturbations and
-eight composites, five calibrated severity levels each, over the full 10,000
-image test set. Two backbones, three seeds each, plus ensembles and test-time
-adaptation baselines.
+An evaluation harness for image classifiers on CIFAR-10, with a CIFAR-100
+replication. Seven perturbations and eight composites, five calibrated severity
+levels each, over the full 10,000 image test set. Two backbones, three seeds
+each, plus ensembles and test-time adaptation baselines.
 
 It answers four questions with numbers rather than intuition: how far accuracy
 falls under each kind of shift, whether stacked perturbations behave
@@ -24,8 +24,9 @@ degraded, and what actually recovers it when it does not.
 
 | | test accuracy | ECE (15 bins) | Brier | AURC |
 |---|---|---|---|---|
-| ResNet18, seeds 42/43/44 | 0.9384 ± 0.0023 | 0.035 | 0.099 | 0.008 |
-| ResNet50, seeds 42/43/44 | 0.9571 ± 0.0011 | 0.026 | 0.070 | 0.004 |
+| CIFAR-10, ResNet18, seeds 42/43/44 | 0.9384 ± 0.0023 | 0.035 | 0.099 | 0.008 |
+| CIFAR-10, ResNet50, seeds 42/43/44 | 0.9571 ± 0.0011 | 0.026 | 0.070 | 0.004 |
+| CIFAR-100, ResNet18, seeds 42/43/44 | 0.7712 ± 0.0056 | 0.057 | 0.326 | 0.062 |
 
 Brier is summed over the ten classes, so its range is 0–2 rather than the 0–1 of
 the binary version.
@@ -58,24 +59,43 @@ damage by s=0.2; brightness loses almost nothing before the last level.
 
 ### Composites
 
-Eight composites, 120 points per model (8 × 5 levels × 3 seeds). Thirty-one of
-forty on ResNet18 sit above the product of their parts, but the average hides
-three distinct regimes:
+Eight composites, 120 points per model (8 × 5 levels × 3 seeds). The interaction
+is defined as measured composite accuracy minus the product of its members'
+accuracies, so positive means the stack is worse than independence.
 
-- **Noise-bearing stacks** are under-predicted by the multiplicative model.
-  `noise_jpeg` +0.234, `noise_blur` +0.169, `noise_noise` +0.078, `noise_occ`
-  +0.070.
-- **Blur plus a photometric op** is essentially multiplicative:
-  `blur_motion` +0.038, `blur_bright` −0.009.
-- **Two reversible ops stack worse than the product.** `bright_contrast` comes in
-  at −0.060, with a single-condition low of −0.428. Darkening and flattening
-  together crush the 8-bit dynamic range, so the second op loses levels the
-  first one already survived.
+**It has to be read per severity level.** Averaging it across the five levels was
+a mistake this repo made in an earlier revision and had to retract. Here is
+`bright_contrast` both ways:
 
-That last row was not predicted. The original hypothesis — damage adds
-super-additively only when it destroys information — holds for the noise cases
-and fails for `bright_contrast`, which destroys almost no information yet stacks
-worse than independent. Eight cells is enough to see this; four was not.
+| severity | 0.2 | 0.4 | 0.6 | 0.8 | 1.0 | mean |
+|---|---|---|---|---|---|---|
+| CIFAR-10 | +0.059 | +0.055 | +0.014 | **−0.448** | +0.019 | −0.060 |
+| CIFAR-100 | +0.174 | +0.160 | +0.085 | **−0.178** | −0.010 | +0.046 |
+
+The means have opposite signs, and that part is reproducible: it holds across
+three seeds on both datasets (per-seed means for CIFAR-100 are +0.050, +0.055,
++0.056). But it is not a sign reversal in the sense that matters, because the
+shape is the same in both — mildly positive at low severity, a trough at 0.8,
+back to zero at 1.0 — and the only difference is how deep that trough goes.
+−0.448 against −0.178 is what flips the average of four positive numbers over
+zero. Quoting the mean turned one level into a cross-dataset contradiction that
+does not exist.
+
+Read per level, the composites fall into two groups:
+
+- **Noise-bearing**: positive at every level, peaking in the middle.
+  `noise_jpeg` runs +0.078 / +0.288 / +0.347 / +0.240 / +0.169 on CIFAR-10.
+  Additive noise and a second destroyer overlap, so the joint hit is smaller than
+  independence would predict.
+- **`bright_contrast`**: positive until 0.6, then a trough at 0.8 worth −0.448.
+  At that level brightness multiplies by about 0.35 and contrast by 0.28, so the
+  pixel distribution gets squeezed into a narrow band and 8-bit quantisation eats
+  the rest. It is a dynamic-range cliff, not a general property of reversible
+  operations, which is why it shows up at one severity and nowhere else.
+
+The three-regime story from the previous revision — "reversible ops stack worse,
+lossy ops stack better" — is withdrawn. It was built from means of a quantity
+that is not stable across severity.
 
 ![composites](docs/figures/resnet18_composite.png)
 
@@ -183,19 +203,19 @@ Bigger is not more robust here; it is more robust to global photometric change
 and slightly less robust to losing high-frequency detail, which is what a 32×32
 input has little of to begin with.
 
-### A second dataset, and what did not replicate
+### A second dataset
 
-ResNet18 on CIFAR-100, same recipe, one seed: clean 0.776. Three things change
-and one of them undercuts a claim above.
+ResNet18 on CIFAR-100, same recipe, three seeds: clean 0.771 ± 0.006. Two things
+change and one claim needs revising.
 
 | perturbation, s=1.0 | CIFAR-10 acc | retention | CIFAR-100 acc | retention |
 |---|---|---|---|---|
 | gaussian noise | 0.127 | 0.135 | 0.018 | **0.023** |
-| gaussian blur | 0.172 | 0.183 | 0.037 | 0.047 |
-| jpeg | 0.225 | 0.239 | 0.040 | 0.052 |
-| motion blur | 0.203 | 0.216 | 0.059 | 0.076 |
-| contrast | 0.227 | 0.241 | 0.104 | 0.134 |
-| occlusion | 0.336 | 0.357 | 0.128 | 0.164 |
+| gaussian blur | 0.172 | 0.183 | 0.039 | 0.050 |
+| jpeg | 0.225 | 0.239 | 0.039 | 0.050 |
+| motion blur | 0.203 | 0.216 | 0.060 | 0.078 |
+| contrast | 0.227 | 0.241 | 0.104 | 0.135 |
+| occlusion | 0.336 | 0.357 | 0.118 | 0.153 |
 | brightness | 0.353 | 0.375 | 0.199 | 0.256 |
 
 A hundred-way problem is far more brittle in relative terms: noise leaves 2.3% of
@@ -208,18 +228,25 @@ confidence is already low, so there is less room to be overconfident. Same
 reason the fitted temperature is 1.13 instead of 1.48. ECE across datasets with
 different class counts is not comparable.
 
-**What did not replicate: the composite families.** On CIFAR-10, `bright_contrast`
-and `triple` came in below the product (−0.060 and −0.016) while everything
-noise-bearing came in above. On CIFAR-100 all eight composites are positive:
-`bright_contrast` +0.041, `triple` +0.062, and the mixed family averages +0.050
-instead of −0.028.
+**What needs revising is the composite story, not the composite numbers.** The
+previous revision of this README split the composites into three regimes and
+reported a cross-dataset sign reversal. Both claims came from averaging the
+interaction effect over severity, which is the mistake the composites section now
+documents. Read per level:
 
-I do not have an explanation. Candidate ones — 100 classes need coarser features
-so there is less dynamic range left to lose, or one seed is not enough to
-separate +0.04 from zero — are not tested. What follows is that the three-regime
-story in the composites section describes CIFAR-10 and should not be quoted as a
-general rule about how perturbations compose. The noise-bearing rows do
-reproduce; the negative ones do not.
+- Noise-bearing composites are positive at every level on both datasets, peaking
+  mid-range on CIFAR-10 and at low severity on CIFAR-100. This one holds.
+- `bright_contrast` has the same shape on both — positive, a trough at s=0.8, back
+  to zero — with the trough deeper on CIFAR-10 (−0.448 against −0.178). The mean
+  difference is real and seed-stable, but it is a difference in one level's depth,
+  not in structure.
+- `triple` genuinely differs in shape: CIFAR-10 dips to −0.094 at mid severity,
+  CIFAR-100 is positive everywhere except −0.031 at s=0.6. With three seeds and
+  five levels I am not going to call either of them a property of the dataset.
+
+So: no three-regime rule, and no reversal. What survives is narrower and, I think,
+more useful — the interaction effect is a function of severity, and any claim
+that ignores severity is an artefact of averaging.
 
 ![cifar100 robustness](docs/figures/cifar100_robustness.png)
 
@@ -317,10 +344,11 @@ the CIFAR-10 checkpoint was overwritten).
 
 ## Limitations
 
-- **CIFAR-100 is one seed.** The cross-dataset section compares a three-seed
-  CIFAR-10 number against a single-seed CIFAR-100 number. The retention gap is
-  far too large to be seed noise, but the composite-family reversal (+0.04)
-  could be, and is labelled as unexplained rather than as a finding.
+- **CIFAR-100 is ResNet18 only.** Three seeds, but no ResNet50 counterpart, so
+  the model-size conclusions stay single-dataset. The Clean/retention gap between
+  the two datasets is far too large to be seed noise; the composite differences
+  are described level by level rather than summarised, because summarising them
+  is what went wrong before.
 - **Two backbones from the same family.** ResNet18 and ResNet50 share an
   inductive bias, so "model size" conclusions are about ResNet depth, not about
   architecture in general.
