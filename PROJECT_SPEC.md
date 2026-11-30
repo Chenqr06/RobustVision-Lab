@@ -314,6 +314,15 @@ flattens the output toward uniform, so confidence and accuracy both land near
 table therefore reports AUROC beside ECE, and E11 is labelled a diagnostic, not
 a method.
 
+E14 (cross-dataset) runs ResNet18 on CIFAR-100 with the same recipe and grid.
+It exists to test whether the CIFAR-10 findings are properties of perturbations
+or properties of this dataset. The answer is mixed and the report says so:
+the retention ordering survives (noise worst, brightness least), the retention
+magnitude does not (2.3% against 13.5% under noise), and the composite-family
+split reverses — `bright_contrast` is −0.060 on CIFAR-10 and +0.041 on CIFAR-100.
+That reversal is reported as unexplained. One seed on CIFAR-100 means it could
+be seed noise, and no mechanism is claimed.
+
 E12 is the counterweight. Recomputing BatchNorm statistics on the corrupted
 input, per batch and without labels, moves accuracy from 0.221 to 0.476 and ECE
 from 0.556 to 0.342. Accumulating over the whole test set instead changes

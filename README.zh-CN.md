@@ -153,6 +153,41 @@ ResNet50 起点高 2 个点，满强度下平均保持率也更高（0.267 对 0
 在这个设定下更大的模型不是更鲁棒，而是对整体光度变化更鲁棒、对丢失高频细节
 略微更脆——而 32×32 的输入本来就没多少高频细节可丢。
 
+### 换个数据集，有一条没复现出来
+
+ResNet18 在 CIFAR-100 上，同样的配方，单种子：干净准确率 0.776。三件事变了，
+其中一件推翻了上面某个说法。
+
+| 扰动，s=1.0 | CIFAR-10 准确率 | 保持率 | CIFAR-100 准确率 | 保持率 |
+|---|---|---|---|---|
+| 高斯噪声 | 0.127 | 0.135 | 0.018 | **0.023** |
+| 高斯模糊 | 0.172 | 0.183 | 0.037 | 0.047 |
+| JPEG | 0.225 | 0.239 | 0.040 | 0.052 |
+| 运动模糊 | 0.203 | 0.216 | 0.059 | 0.076 |
+| 对比度 | 0.227 | 0.241 | 0.104 | 0.134 |
+| 遮挡 | 0.336 | 0.357 | 0.128 | 0.164 |
+| 亮度 | 0.353 | 0.375 | 0.199 | 0.256 |
+
+一百类的问题按相对比例看脆得多：噪声之后只剩 2.3%，十类时是 13.5%。
+扰动的排序倒是保住了——两个数据集上都是噪声最狠、亮度最轻。
+
+CIFAR-100 上的校准数字看着**更好**（偏移 ECE 0.370 对 0.553），但这是假象不是进步。
+一百类的时候模型干净时的置信度本来就不高，没有多少过度自信的空间。
+拟合出的温度是 1.13 而不是 1.48 也是同一个原因。类别数不同的数据集之间，
+ECE 不能直接比。
+
+**没复现出来的是复合扰动的分组。** 在 CIFAR-10 上 `bright_contrast` 和 `triple`
+低于乘积（−0.060 和 −0.016），含噪声的全部高于乘积。到了 CIFAR-100，
+八个复合全是正的：`bright_contrast` +0.041、`triple` +0.062，
+mixed 这一族平均 +0.050 而不是 −0.028。
+
+我解释不了。可能的说法——一百类需要更粗的特征，所以没那么多动态范围可丢；
+或者单种子不足以把 +0.04 和零分开——都没验证。能得出的结论是：
+复合扰动那一节的三类划分描述的是 CIFAR-10，不能当成"扰动怎么叠加"的普遍规律。
+含噪声的几行复现了，负的几行没有。
+
+![CIFAR-100 鲁棒性](docs/figures/cifar100_robustness.png)
+
 ### 方差里有多少是扰动自己的
 
 网格里所有条件都固定一个扰动种子，所以上面的种子波动只覆盖训练。
@@ -176,6 +211,7 @@ pip install torch torchvision --index-url https://download.pytorch.org/whl/cu128
 pip install -r requirements-dev.txt
 
 python scripts/download_data.py                                   # 约 140 MB，生成 data/cifar10.npz
+python scripts/download_data.py --dataset cifar100                 # 另一份，同样走镜像
 python scripts/train.py --config configs/resnet18.yaml --seed 42   # 24 分钟
 python scripts/train.py --config configs/resnet50.yaml --seed 42   # 约 2 小时
 python scripts/run_experiment.py --model resnet18 --seed 42        # 整个网格约 8 分钟
@@ -229,14 +265,16 @@ CIFAR-10，不入库。`scripts/download_data.py` 从 HuggingFace 镜像拉
 代价是 `dataio.CifarArray` 取代了 `torchvision.datasets.CIFAR10`，
 少了 pickle 这层，import 时也不会触发下载。数组和官方图是同一批。
 在大陆之外可以把官方包放回来。
-loader 也接受 `dataset="cifar100"`，训练脚本认这个参数，
-但这个仓库没有包含 CIFAR-100 的运行——见下。
+loader 也接受 `dataset="cifar100"`，`scripts/download_data.py --dataset cifar100`
+会从同一个镜像生成 `data/cifar100.npz`，`configs/resnet18_c100.yaml` 在它上面训练。
+checkpoint 和结果目录都带 `cifar100_` 前缀，两个数据集不会撞名
+（撞过一次，把 CIFAR-10 的 checkpoint 覆盖了）。
 
 ## 已知问题
 
-- **只有一个数据集。** 全部在 CIFAR-10 上。CIFAR-100 的支持在数据层和训练配置里
-  （`configs/resnet18_c100.yaml`）都有，但那次训练没跑完，所以不做跨数据集结论。
-  这是目前最可能被拒稿的地方。
+- **CIFAR-100 只有一个种子。** 跨数据集那一节拿三种子的 CIFAR-10 对一种子的 CIFAR-100。
+  保持率的差距大得不可能来自种子，但复合扰动那个反转（+0.04）说不定就是，
+  所以标成"没解释清楚"，不当作发现。
 - **两个骨干来自同一族。** ResNet18 和 ResNet50 共享归纳偏置，所以"模型大小"的结论
   讲的是 ResNet 的深度，不是架构本身。
 - 强度锚点是先按眼睛定、再按实测准确率调过一轮。CIFAR-10-C 那张表经过的验证多得多。

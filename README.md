@@ -183,6 +183,46 @@ Bigger is not more robust here; it is more robust to global photometric change
 and slightly less robust to losing high-frequency detail, which is what a 32×32
 input has little of to begin with.
 
+### A second dataset, and what did not replicate
+
+ResNet18 on CIFAR-100, same recipe, one seed: clean 0.776. Three things change
+and one of them undercuts a claim above.
+
+| perturbation, s=1.0 | CIFAR-10 acc | retention | CIFAR-100 acc | retention |
+|---|---|---|---|---|
+| gaussian noise | 0.127 | 0.135 | 0.018 | **0.023** |
+| gaussian blur | 0.172 | 0.183 | 0.037 | 0.047 |
+| jpeg | 0.225 | 0.239 | 0.040 | 0.052 |
+| motion blur | 0.203 | 0.216 | 0.059 | 0.076 |
+| contrast | 0.227 | 0.241 | 0.104 | 0.134 |
+| occlusion | 0.336 | 0.357 | 0.128 | 0.164 |
+| brightness | 0.353 | 0.375 | 0.199 | 0.256 |
+
+A hundred-way problem is far more brittle in relative terms: noise leaves 2.3% of
+accuracy against 13.5% on ten classes. The ordering of perturbations survives —
+noise worst, brightness best, in both.
+
+Calibration looks *better* on CIFAR-100 (shifted ECE 0.370 against 0.553) and
+this is an artefact, not an improvement. With 100 classes the model's clean
+confidence is already low, so there is less room to be overconfident. Same
+reason the fitted temperature is 1.13 instead of 1.48. ECE across datasets with
+different class counts is not comparable.
+
+**What did not replicate: the composite families.** On CIFAR-10, `bright_contrast`
+and `triple` came in below the product (−0.060 and −0.016) while everything
+noise-bearing came in above. On CIFAR-100 all eight composites are positive:
+`bright_contrast` +0.041, `triple` +0.062, and the mixed family averages +0.050
+instead of −0.028.
+
+I do not have an explanation. Candidate ones — 100 classes need coarser features
+so there is less dynamic range left to lose, or one seed is not enough to
+separate +0.04 from zero — are not tested. What follows is that the three-regime
+story in the composites section describes CIFAR-10 and should not be quoted as a
+general rule about how perturbations compose. The noise-bearing rows do
+reproduce; the negative ones do not.
+
+![cifar100 robustness](docs/figures/cifar100_robustness.png)
+
 ### How much of the variance is the perturbation
 
 All grid conditions use one perturbation seed, so the seed spread above covers
@@ -208,9 +248,11 @@ pip install torch torchvision --index-url https://download.pytorch.org/whl/cu128
 pip install -r requirements-dev.txt
 
 python scripts/download_data.py                                   # ~140 MB, builds data/cifar10.npz
+python scripts/download_data.py --dataset cifar100                 # same mirror, ~140 MB
 python scripts/train.py --config configs/resnet18.yaml --seed 42   # 24 min
 python scripts/train.py --config configs/resnet50.yaml --seed 42   # about 2 h
 python scripts/run_experiment.py --model resnet18 --seed 42        # full grid, ~8 min
+python scripts/run_experiment.py --model resnet18 --seed 42 --dataset cifar100
 python scripts/aggregate.py                                        # cross-seed tables and figures
 python scripts/make_ensemble.py --model resnet18                   # 3-checkpoint average
 python scripts/bn_adapt.py --model resnet18 --mode both            # test-time BN
@@ -267,15 +309,18 @@ which made training wait on a download.
 Consequence: `dataio.CifarArray` replaces `torchvision.datasets.CIFAR10`, so
 there is no pickle layer and no download on import. The arrays are the same
 images. Outside mainland China you can restore the official tarball instead.
-The loader also accepts `dataset="cifar100"` and the training script honours it,
-but no CIFAR-100 run is included here — see below.
+The loader also accepts `dataset="cifar100"`; `scripts/download_data.py
+--dataset cifar100` builds `data/cifar100.npz` from the same mirror, and
+`configs/resnet18_c100.yaml` trains on it. Checkpoints and result directories
+carry a `cifar100_` prefix so the two datasets never collide (they did once, and
+the CIFAR-10 checkpoint was overwritten).
 
 ## Limitations
 
-- **One dataset.** Everything is CIFAR-10. CIFAR-100 support exists in the data
-  layer and the training config (`configs/resnet18_c100.yaml`) but the run is
-  incomplete, so no cross-dataset claim is made. This is the most likely reason
-  a reviewer rejects the current version.
+- **CIFAR-100 is one seed.** The cross-dataset section compares a three-seed
+  CIFAR-10 number against a single-seed CIFAR-100 number. The retention gap is
+  far too large to be seed noise, but the composite-family reversal (+0.04)
+  could be, and is labelled as unexplained rather than as a finding.
 - **Two backbones from the same family.** ResNet18 and ResNet50 share an
   inductive bias, so "model size" conclusions are about ResNet depth, not about
   architecture in general.
