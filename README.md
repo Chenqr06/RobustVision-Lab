@@ -18,6 +18,9 @@ it when it does not.
 
 ![robustness](docs/figures/resnet18_robustness.png)
 
+Plots are drawn per run and the title says which one; the tables are three-seed
+means, so a curve and a table row can differ by about a point.
+
 ## Results
 
 ### Baselines

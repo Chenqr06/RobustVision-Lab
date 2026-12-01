@@ -15,6 +15,9 @@ CIFAR-10 上的分类器评估框架，外加一份 CIFAR-100 的复现。七种
 
 ![robustness](docs/figures/resnet18_robustness.png)
 
+图是按单个 run 画的，标题里写了是哪个；表格是三种子均值，所以某条曲线和表里某一行
+可能差一个点左右。
+
 ## 结果
 
 ### 基线
