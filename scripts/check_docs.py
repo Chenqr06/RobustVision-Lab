@@ -27,8 +27,9 @@ for pert in ("gaussian_noise", "gaussian_blur", "motion_blur", "contrast",
 
 c1 = pd.read_csv(SUM / "cifar100_resnet18_e1_mean_std.csv")
 c1 = c1[c1.strength == 1.0].set_index("perturbation")
-c100_clean = pd.read_csv(SUM / "cifar100_resnet18_clean_by_seed.csv")
-want = f"{c100_clean.accuracy.mean():.4f} ± {c100_clean.accuracy.std():.4f}"
+c100_df = pd.read_csv(SUM / "cifar100_resnet18_clean_by_seed.csv")
+c100_clean = c100_df.accuracy.mean()
+want = f"{c100_clean:.4f} ± {c100_df.accuracy.std():.4f}"
 if want not in readme:
     bad.append(f"CIFAR-100 基线: 期望 {want}")
 for pert in ("gaussian_noise", "gaussian_blur", "jpeg", "motion_blur",
@@ -45,5 +46,19 @@ for ds in ("cifar10", "cifar100"):
         got = f"{abs(r['mean']):.3f}"
         if got not in readme:
             bad.append(f"{ds} bright_contrast s={r['strength']}: 期望 {got}")
+
+# 跨数据集那张表：两边都得是三种子均值，准确率和保持率一起对
+c10_clean = clean.loc["resnet18", "acc_mean"]
+for pert in ("gaussian_noise", "gaussian_blur", "jpeg", "motion_blur", "contrast",
+             "occlusion", "brightness"):
+    a10, a100 = tail.loc[pert, "acc_mean"], c1.loc[pert, "acc_mean"]
+    seg = f"{a10:.3f} | {a10 / c10_clean:.3f} | {a100:.3f} | "
+    ret100 = f"{a100 / c100_clean:.3f}"
+    if pert == "gaussian_noise":
+        seg += f"**{ret100}**"
+    else:
+        seg += ret100
+    if seg not in readme:
+        bad.append(f"跨数据集表 {pert}: 期望 {seg}")
 
 print("不一致：", bad if bad else "无")

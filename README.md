@@ -11,10 +11,10 @@ replication. Seven perturbations and eight composites, five calibrated severity
 levels each, over the full 10,000 image test set. Two backbones, three seeds
 each, plus ensembles and test-time adaptation baselines.
 
-It answers four questions with numbers rather than intuition: how far accuracy
-falls under each kind of shift, whether stacked perturbations behave
-multiplicatively, whether confidence still tracks correctness once the input is
-degraded, and what actually recovers it when it does not.
+It answers four questions with numbers: how far accuracy falls under each kind of
+shift, whether stacked perturbations behave multiplicatively, whether confidence
+still tracks correctness once the input is degraded, and what actually recovers
+it when it does not.
 
 ![robustness](docs/figures/resnet18_robustness.png)
 
@@ -42,14 +42,15 @@ ResNet18 seed, about two hours per ResNet50.
 ### Accuracy under shift
 
 At severity 1.0 ResNet18 lands between 0.12 and 0.32. Ascending order of damage:
-gaussian noise 0.116, gaussian blur 0.168, motion blur 0.210, contrast 0.216,
-jpeg 0.213 (quality 2), occlusion 0.315, brightness 0.316.
+gaussian noise 0.116, gaussian blur 0.168, motion blur 0.210, jpeg 0.213
+(quality 2), contrast 0.216, occlusion 0.315, brightness 0.316.
 
-Brightness and contrast follow an S-curve: almost nothing happens through the
-first three levels (0.938 → 0.924 for brightness), then the floor drops out in
-the last two. That is the physics of darkening a 32×32 image, not a bad severity
-table. JPEG bottoms out at 0.21; quality 2 is already past the point where
-further compression destroys anything.
+Brightness and contrast follow an S-curve: almost nothing through the first three
+levels (0.938 → 0.924 for brightness), a moderate step at 0.8 (0.858 for
+brightness, 0.800 for contrast), then most of the damage in the last one (0.316
+and 0.216). That is the physics of darkening a 32×32 image. JPEG bottoms out at
+0.21; quality 2 is already past the point where further compression destroys
+anything.
 
 Normalising each curve by its own damage separates "how much breaks" from "how
 fast it breaks". Motion blur is the steepest, losing a quarter of its total
@@ -90,8 +91,8 @@ Read per level, the composites fall into two groups:
 - **`bright_contrast`**: positive until 0.6, then a trough at 0.8 worth −0.448.
   At that level brightness multiplies by about 0.35 and contrast by 0.28, so the
   pixel distribution gets squeezed into a narrow band and 8-bit quantisation eats
-  the rest. It is a dynamic-range cliff, not a general property of reversible
-  operations, which is why it shows up at one severity and nowhere else.
+  the rest. It is a dynamic-range cliff, which is why it shows up at one
+  severity and nowhere else.
 
 The three-regime story from the previous revision — "reversible ops stack worse,
 lossy ops stack better" — is withdrawn. It was built from means of a quantity
@@ -136,11 +137,11 @@ input, per batch, no labels, no gradients:
 Halving the error with twenty lines and no training is the largest single effect
 in this repo. `bright_contrast` goes from 0.086 to 0.788, `gaussian_blur` from
 0.172 to 0.458. Accumulating statistics over the whole test set instead of per
-batch changes nothing (0.4776 vs 0.4759), so this is deployable as streaming
-adaptation, not a transductive trick.
+batch changes nothing (0.4776 vs 0.4759), so it works as streaming adaptation —
+one batch in, one prediction out, no need to hold the test set.
 
-So "confidence collapses under distribution shift" was too strong. A large part
-of the collapse is BN statistics drifting, not the features losing information.
+So "confidence collapses under distribution shift" was too strong. Most of the
+collapse is BN statistics drifting; the features still carry the information.
 This does not rescue selective prediction — the risk-coverage curves below are
 computed before adaptation — but it changes the diagnosis.
 
@@ -177,7 +178,7 @@ to "just ensemble it" should see this number before spending the GPU hours.
 
 A model that keeps 17% of its accuracy under gaussian blur at severity 1.0 keeps
 0.4% under PGD at ε=4/255. Common-corruption robustness and adversarial
-robustness are not the same axis, and this repo measures only the first.
+robustness are separate axes; this repo measures the first.
 
 ### Which classes break first
 
@@ -199,40 +200,41 @@ Drop those two rows and the ranking reverses.
 
 ![retention](docs/figures/model_retention.png)
 
-Bigger is not more robust here; it is more robust to global photometric change
-and slightly less robust to losing high-frequency detail, which is what a 32×32
-input has little of to begin with.
+Bigger buys robustness to global photometric change and costs a little on losing
+high-frequency detail, which is what a 32×32 input has little of to begin with.
 
 ### A second dataset
 
 ResNet18 on CIFAR-100, same recipe, three seeds: clean 0.771 ± 0.006. Two things
-change and one claim needs revising.
+change and one claim needs revising. Both columns below are three-seed means
+divided by their own three-seed clean accuracy, so the two datasets are computed
+the same way.
 
 | perturbation, s=1.0 | CIFAR-10 acc | retention | CIFAR-100 acc | retention |
 |---|---|---|---|---|
-| gaussian noise | 0.127 | 0.135 | 0.018 | **0.023** |
-| gaussian blur | 0.172 | 0.183 | 0.039 | 0.050 |
-| jpeg | 0.225 | 0.239 | 0.039 | 0.050 |
-| motion blur | 0.203 | 0.216 | 0.060 | 0.078 |
-| contrast | 0.227 | 0.241 | 0.104 | 0.135 |
-| occlusion | 0.336 | 0.357 | 0.118 | 0.153 |
-| brightness | 0.353 | 0.375 | 0.199 | 0.256 |
+| gaussian noise | 0.116 | 0.124 | 0.018 | **0.023** |
+| gaussian blur | 0.168 | 0.179 | 0.039 | 0.050 |
+| jpeg | 0.213 | 0.227 | 0.039 | 0.050 |
+| motion blur | 0.210 | 0.224 | 0.060 | 0.078 |
+| contrast | 0.216 | 0.230 | 0.104 | 0.135 |
+| occlusion | 0.315 | 0.335 | 0.118 | 0.153 |
+| brightness | 0.316 | 0.337 | 0.199 | 0.258 |
 
 A hundred-way problem is far more brittle in relative terms: noise leaves 2.3% of
-accuracy against 13.5% on ten classes. The ordering of perturbations survives —
+accuracy against 12.4% on ten classes. The ordering of perturbations survives —
 noise worst, brightness best, in both.
 
 Calibration looks *better* on CIFAR-100 (shifted ECE 0.370 against 0.553) and
-this is an artefact, not an improvement. With 100 classes the model's clean
+this is an artefact of the class count. With 100 classes the model's clean
 confidence is already low, so there is less room to be overconfident. Same
 reason the fitted temperature is 1.13 instead of 1.48. ECE across datasets with
 different class counts is not comparable.
 
-**What needs revising is the composite story, not the composite numbers.** The
-previous revision of this README split the composites into three regimes and
-reported a cross-dataset sign reversal. Both claims came from averaging the
-interaction effect over severity, which is the mistake the composites section now
-documents. Read per level:
+**The composite numbers hold up. What had to change is how they were
+summarised.** The previous revision of this README split the composites into
+three regimes and reported a cross-dataset sign reversal. Both claims came from
+averaging the interaction effect over severity, which is the mistake the
+composites section now documents. Read per level:
 
 - Noise-bearing composites are positive at every level on both datasets, peaking
   mid-range on CIFAR-10 and at low severity on CIFAR-100. This one holds.
@@ -326,7 +328,8 @@ undocumented convention.
 
 ## Data
 
-CIFAR-10, not committed. `scripts/download_data.py` pulls the HuggingFace mirror
+CIFAR-10. Nothing under `data/` is committed. `scripts/download_data.py` pulls
+the HuggingFace mirror
 (`uoft-cs/cifar10`, parquet, via hf-mirror.com) and converts it to
 `data/cifar10.npz`, 184 MB of uint8 arrays, writing the sha256 next to it so
 every run record carries the same digest. The official tarball on
@@ -345,17 +348,16 @@ the CIFAR-10 checkpoint was overwritten).
 ## Limitations
 
 - **CIFAR-100 is ResNet18 only.** Three seeds, but no ResNet50 counterpart, so
-  the model-size conclusions stay single-dataset. The Clean/retention gap between
+  the model-size conclusions stay single-dataset. The clean/retention gap between
   the two datasets is far too large to be seed noise; the composite differences
-  are described level by level rather than summarised, because summarising them
-  is what went wrong before.
+  are described level by level, because summarising them is what went wrong
+  before.
 - **Two backbones from the same family.** ResNet18 and ResNet50 share an
-  inductive bias, so "model size" conclusions are about ResNet depth, not about
-  architecture in general.
+  inductive bias, so "model size" conclusions are about ResNet depth.
 - Severity anchors were picked by eye, then adjusted once against measured
   accuracy. CIFAR-10-C's severity table went through far more validation.
-- Per-condition temperature is reported to show that low ECE can be vacuous, not
-  as a usable method: it requires knowing which condition the test input came
+- Per-condition temperature is a demonstration that low ECE can be vacuous, not a
+  method you could ship: it requires knowing which condition the test input came
   from. BN-adapt does not have that problem.
 - AURC here integrates from coverage 0.01, not 0, so it differs from the Geifman
   definition by a constant and should not be compared across papers.
